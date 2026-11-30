@@ -489,10 +489,10 @@
     if (Math.abs(c - want) < 0.005) {
       return OK(ch ? `Совпадает с учётом разменной монеты (+${ch} ${cur})` : 'Совпадает');
     }
-    const diff = r - c;
-    const crmTxt = ch ? ` (CRM: ${c} = отчёт ${r} + ${ch} размен)` : '';
+    const diff = want - c;   // >0 — в «Принято» меньше, чем отчёт (+ разменка), <0 — больше
+    const chTxt = ch ? ` (отчёт ${r} + размен ${ch} = ${want})` : '';
     // find — что искать на странице по клику (без знака)
-    return { ...BAD(`Расхождение ${diff > 0 ? '+' : ''}${round(diff)} ${cur}${crmTxt}`), find: Math.abs(round(want - c)) };
+    return { ...BAD(`Расхождение ${diff > 0 ? '+' : ''}${round(diff)} ${cur}${chTxt}`), find: Math.abs(round(diff)) };
   }
 
   // =====================================================================
