@@ -263,6 +263,13 @@ window.WEB_APP_UID = "<?= uid ?>";
     msg.textContent = text;
     msg.className = bad ? 'msg bad' : 'msg';
   }
+  // Закрыть окно отчёта. Страница живёт в iframe-обёртке Apps Script, поэтому tg.close()
+  // шлёт postMessage только ближайшему родителю (обёртке Google) и Telegram его не получает —
+  // дублируем событие web_app_close на самый верхний фрейм, который и слушает клиент Telegram.
+  function closeWindow() {
+    try { if (tg) tg.close(); } catch (e) {}
+    try { window.top.postMessage(JSON.stringify({ eventType: 'web_app_close' }), '*'); } catch (e) {}
+  }
   function isInt(s) { return /^\d+$/.test(s); }
   function isSum(s) { return /^\d+([.,]\d+)?$/.test(s); }
   function badCash(rows) {
@@ -332,6 +339,7 @@ window.WEB_APP_UID = "<?= uid ?>";
     var sendBtn = document.getElementById('send');
     sendBtn.disabled = true;
     showMsg('Отправляю…');
+    var sent = false;
     try {
       // Простой POST без contentType — как окно сверки CRM: браузер не делает предварительную проверку CORS.
       // Адрес — подставленный doGet-ом …/exec (window.WEB_APP_URL), а не location.href (см. doGet).
@@ -339,13 +347,14 @@ window.WEB_APP_UID = "<?= uid ?>";
       var d = await res.json();
       if (!d.ok) showMsg('⚠️ ' + (d.error || 'Бот не ответил'), true);
       else {
-        showMsg('✅ Отчёт отправлен.');
-        setTimeout(function () { if (tg) tg.close(); }, 1200);
+        sent = true;
+        showMsg('✅ Отправлено. Окно закроется через 3 секунды…');
+        setTimeout(closeWindow, 3000);
       }
     } catch (err) {
       showMsg('⚠️ Не удалось отправить: ' + err.message, true);
     } finally {
-      sendBtn.disabled = false;
+      if (!sent) sendBtn.disabled = false;
     }
   });
 })();

@@ -73,7 +73,7 @@ function setupTrigger() {
   ScriptApp.newTrigger('onFormSubmitHandler').forForm(form).onFormSubmit().create();
 }
 
-/** Тест: отправляет сообщение по тестовому ответу TEST_ANSWER (время — текущее) и копию водителю. */
+/** Тест: отправляет сообщение по тестовому ответу TEST_ANSWER и копию водителю. */
 function testFakeAnswer() {
   const t = typeof TEST_ANSWER !== 'undefined' ? TEST_ANSWER : testFakeSample_();
   const points = [];
@@ -83,7 +83,7 @@ function testFakeAnswer() {
   sendReport_({
     name: t.name, routeRaw: t.routeId, km: t.km, points: points,
     byn: t.byn, usd: t.usd, eur: t.eur, rub: t.rub,
-    comment: t.comment, timestamp: new Date(),
+    comment: t.comment,
   });
 }
 
@@ -134,7 +134,7 @@ function dataFromResponse_(response) {
   return {
     name: text(Q.name), routeRaw: text(Q.routeId), km: text(Q.km), points: points,
     byn: text(Q.byn), usd: text(Q.usd), eur: text(Q.eur), rub: text(Q.rub),
-    comment: text(Q.comment), timestamp: response.getTimestamp(),
+    comment: text(Q.comment),
   };
 }
 
@@ -160,10 +160,6 @@ function buildMessage_(d, forDriver) {
     if (p.value === ST_NOT_DELIVERED) notDelivered.push(p.label);
     if (p.value === ST_NOT_LOADED) notLoaded.push(p.label);
   });
-
-  // --- Дата и время отправки
-  const date = Utilities.formatDate(d.timestamp, TIMEZONE, 'dd.MM.yyyy');
-  const time = Utilities.formatDate(d.timestamp, TIMEZONE, 'HH.mm.ss');
 
   // --- Ссылка на CRM с дополнительными данными (в копии водителю её нет).
   // k и bot — чтобы окно сверки могло попросить бота написать водителю «маршрут завершён» (driver_bot.gs).
@@ -193,11 +189,7 @@ function buildMessage_(d, forDriver) {
     ? `<b>ОПТ:${optDay ? ' ' + esc_(optDay) : ''} ${esc_(name)}</b>`
     : forDriver || !routeId ? `<b>${esc_(name)}</b>` : `<b><a href="${esc_(link)}">${esc_(name)}</a></b>`;
 
-  const lines = [
-    firstLine,
-    `Дата: ${date}.`,
-    `Время: ${time}.`,
-  ];
+  const lines = [firstLine];
   if (routeId) lines.push(`Маршрут: <b><code>${esc_(routeId)}</code></b>`);
   lines.push(SEPARATOR);
   if (km) lines.push(`КМ: <b><code>${esc_(km)}</code></b>`);

@@ -198,7 +198,6 @@ function botReportFromWeb_(q, step) {
     points: points,
     byn: money.BYN || '', usd: money.USD || '', eur: money.EUR || '', rub: money.RUB || '',
     comment: comment,
-    timestamp: new Date(),
   });
   return { ok: true, driver: name };
 }
