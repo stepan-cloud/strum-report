@@ -101,8 +101,19 @@ function botReportFromWeb_(q, step) {
   if (REPORT_TYPES.indexOf(type) < 0) return { ok: false, error: 'Неизвестный тип рейса: ' + type };
   const withRoute = type !== 'ОПТ';      // маршрут и км — не у ОПТ
   const withPoints = type !== 'ОПТ';
+  const withDelivery = type === 'ОПТ';   // дата доставки — только у ОПТ
   const withRetailCash = type !== 'ОПТ'; // касса розница — у розницы (и у «розница и ОПТ»)
   const withOptCash = type !== 'Розница'; // касса ОПТ — у ОПТ (и у «розница и ОПТ»), в отчёт — строкой в комментарий
+
+  // --- Дата доставки (только ОПТ): из формы yyyy-mm-dd → в отчёт дд.мм.гггг
+  let deliveryDate = '';
+  if (withDelivery) {
+    const m = String(q.deliveryDate || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m || Number(m[2]) < 1 || Number(m[2]) > 12 || Number(m[3]) < 1 || Number(m[3]) > 31) {
+      return { ok: false, error: 'Укажите дату доставки.' };
+    }
+    deliveryDate = m[3] + '.' + m[2] + '.' + m[1];
+  }
 
   // --- Номер маршрута и километраж
   step('маршрут');
@@ -183,6 +194,7 @@ function botReportFromWeb_(q, step) {
     type: type,
     routeRaw: route,
     km: km,
+    deliveryDate: deliveryDate,
     points: points,
     byn: money.BYN || '', usd: money.USD || '', eur: money.EUR || '', rub: money.RUB || '',
     comment: comment,

@@ -91,6 +91,10 @@ window.WEB_APP_UID = "<?= uid ?>";
     </div>
   </div>
 
+  <div class="field" id="sec-delivery">Дата доставки <span class="req">*</span>
+    <input type="date" id="delivery">
+  </div>
+
   <div id="sec-route">
     <label class="field">Номер маршрута <span class="req">*</span>
       <input type="text" id="route" inputmode="numeric" placeholder="Только цифры, например 4521">
@@ -156,10 +160,10 @@ window.WEB_APP_UID = "<?= uid ?>";
   }
 
   // ===== Тип рейса: какие разделы показывать =====
-  // Розница — маршрут/км, точки, касса розница; ОПТ — касса ОПТ; Розница и ОПТ — всё.
+  // Розница — маршрут/км, точки, касса розница; ОПТ — дата доставки, касса ОПТ; Розница и ОПТ — всё.
   var SHOW = {
     'Розница': ['sec-route', 'sec-points', 'sec-cash-retail'],
-    'ОПТ': ['sec-cash-opt'],
+    'ОПТ': ['sec-delivery', 'sec-cash-opt'],
     'Розница и ОПТ': ['sec-route', 'sec-points', 'sec-cash-retail', 'sec-cash-opt'],
   };
   function type() {
@@ -168,7 +172,7 @@ window.WEB_APP_UID = "<?= uid ?>";
   }
   function applyType() {
     var show = SHOW[type()];
-    ['sec-route', 'sec-points', 'sec-cash-retail', 'sec-cash-opt'].forEach(function (id) {
+    ['sec-route', 'sec-delivery', 'sec-points', 'sec-cash-retail', 'sec-cash-opt'].forEach(function (id) {
       document.getElementById(id).style.display = show.indexOf(id) >= 0 ? '' : 'none';
     });
   }
@@ -267,6 +271,9 @@ window.WEB_APP_UID = "<?= uid ?>";
 
   function validate() {
     var show = SHOW[type()];
+    if (show.indexOf('sec-delivery') >= 0 && !document.getElementById('delivery').value) {
+      return 'Укажите дату доставки.';
+    }
     if (show.indexOf('sec-route') >= 0) {
       if (!isInt(document.getElementById('route').value.trim()) || +document.getElementById('route').value < 1) {
         return 'Номер маршрута — целое число больше нуля.';
@@ -292,10 +299,13 @@ window.WEB_APP_UID = "<?= uid ?>";
       action: 'report',
       uid: window.WEB_APP_UID || '',
       type: type(),
-      route: '', km: '', tracker: false,
+      route: '', km: '', tracker: false, deliveryDate: '',
       points: [], cash: [], optCash: [],
       comment: document.getElementById('comment').value.trim(),
     };
+    if (show.indexOf('sec-delivery') >= 0) {
+      data.deliveryDate = document.getElementById('delivery').value;   // yyyy-mm-dd
+    }
     if (show.indexOf('sec-route') >= 0) {
       data.route = document.getElementById('route').value.trim();
       data.tracker = document.getElementById('tracker').checked;

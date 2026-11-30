@@ -185,13 +185,20 @@ function buildMessage_(d, forDriver) {
 
   const withT = arr => arr.map(n => n + 'т').join(', ');
 
+  // Первая строка: у ОПТ — «ОПТ: дд Фамилия Имя» (жирным, без ссылки — у ОПТ нет номера маршрута),
+  // отдельные строки «Тип» и «Дата доставки» не выводятся. Остальные типы — как раньше (ФИО ссылкой на CRM).
+  const isOpt = clean(d.type) === 'ОПТ';
+  const optDay = clean(d.deliveryDate).slice(0, 2);   // день из дд.мм.гггг
+  const firstLine = isOpt
+    ? `<b>ОПТ:${optDay ? ' ' + esc_(optDay) : ''} ${esc_(name)}</b>`
+    : forDriver || !routeId ? `<b>${esc_(name)}</b>` : `<b><a href="${esc_(link)}">${esc_(name)}</a></b>`;
+
   const lines = [
-    forDriver || !routeId ? `<b>${esc_(name)}</b>` : `<b><a href="${esc_(link)}">${esc_(name)}</a></b>`,
+    firstLine,
     `Дата: ${date}.`,
     `Время: ${time}.`,
   ];
   if (routeId) lines.push(`Маршрут: <b><code>${esc_(routeId)}</code></b>`);
-  if (clean(d.type)) lines.push(`Тип: <b>${esc_(clean(d.type))}</b>`);  // есть только у отчётов из формы бота
   lines.push(SEPARATOR);
   if (km) lines.push(`КМ: <b><code>${esc_(km)}</code></b>`);
   lines.push(`📍 Всего точек: <b>${totalPoints}</b>`);

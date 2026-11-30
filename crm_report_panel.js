@@ -188,6 +188,21 @@
       return money;
     },
 
+    /** Выданная водителю на старте «разменная монета» — поле в блоке «Принято» (рядом с «Принято»).
+     *  → { cur: 'BYN', amount: 200 } | { cur: 'BYN', amount: 0 } (поле есть, значение пусто) | null (поля нет).
+     *  «Принято» = касса отчёта + разменка (водитель сдаёт её обратно вместе с выручкой — возвраты
+     *  он делал из неё), поэтому при сверке разменка ПРИБАВЛЯЕТСЯ к отчёту, а не вычитается из CRM. */
+    getChange() {
+      const box = document.querySelector('.rt-blok-prin') || document;
+      const label = [...box.querySelectorAll('label')].find(l => /размен/i.test(l.textContent));
+      const input = label && label.parentElement && label.parentElement.querySelector('input');
+      if (!input) return null;
+      const m = String(input.value || '').match(/\d+(?:[.,]\d+)?/);
+      if (!m) return { cur: 'BYN', amount: 0 };
+      const code = (String(input.value).match(/[A-Za-zА-Яа-я]{3}/) || ['BYN'])[0].toUpperCase();
+      return { cur: CURRENCIES.indexOf(code) >= 0 ? code : 'BYN', amount: num(m[0]) || 0 };
+    },
+
     /**
      * Какие статусы в CRM надо поменять, чтобы совпало с отчётом.
      * → { changes: [{ repNum, status, row }] } или { error: 'текст' }
@@ -369,6 +384,7 @@
   const OK = t => ({ level: 'ok', text: t });
   const WARN = t => ({ level: 'warn', text: t });
   const BAD = t => ({ level: 'bad', text: t });
+  const LOW = t => ({ level: 'low', text: t });   // фактический пробег меньше заявленного — сиреневый
   const NONE = t => ({ level: 'none', text: t || 'Нет данных' });
 
   const normName = s => (s || '').trim().split(/\s+/)[0].toLowerCase().replace(/ё/g, 'е');
@@ -394,7 +410,8 @@
     return BAD('Разные водители');
   }
 
-  /** Допуск по типу рейса: ровно — зелёный, в пределах — жёлтый, больше — красный */
+  /** Допуск по типу рейса: ровно — зелёный, в пределах — жёлтый, больше — красный;
+   *  фактический пробег (отчёт) меньше заявленного (CRM) — сиреневый, с отдельным текстом */
   function compareKm(crm, rep, type) {
     const c = num(crm), r = num(rep);
     if (c === null) return NONE('Нет км в CRM');
@@ -415,6 +432,11 @@
 
     const tol = round(c * t.pct / 100 + t.km);
     const rule = `${type.text}: ${t.pct}%${t.km ? ` + ${t.km} км` : ''} = ${tol} км`;
+    // КМ в CRM больше, чем в отчёте: фактический пробег меньше заявленного (сиреневый, не жёлтый/красный)
+    if (diff < 0) {
+      const what = `Фактический пробег меньше заявленного на ${round(c - r)} км (${round(pct)}%)`;
+      return LOW(`${what} — ${Math.abs(diff) <= tol ? 'в допуске' : 'больше допуска'}, ${rule}`);
+    }
     return Math.abs(diff) <= tol
       ? WARN(`В допуске: ${d} — допуск ${rule}`)
       : BAD(`Допуск превышен на ${round(Math.abs(diff) - tol)} км — расхождение ${d}, допуск ${rule}`);
@@ -453,19 +475,24 @@
     return BAD(`Количество точек: CRM ${c.total}, отчёт ${r.total}`);
   }
 
-  function compareMoney(cur, crmMoney, rep) {
-    const c = crmMoney ? num(crmMoney[cur]) : null;
-    const r = num(rep);
+  function compareMoney(cur, crmMoney, rep, change) {
+    const c = crmMoney ? num(crmMoney[cur]) : null;    // «Принято» — водитель сдаёт и выданную разменку
+    const ch = change && change.cur === cur && change.amount ? change.amount : 0;
+    const r = num(rep);                                // касса по отчёту (без разменки)
+    const want = r === null ? null : round(r + ch);    // что должно лежать в «Принято»
     if (crmMoney === null) return NONE('Не нашёл блок «Принято» в CRM');
     if (c === null) return WARN(
       crmMoney._status === 'empty' ? 'В «Принято» пока ничего не сдано'
       : crmMoney._status === 'nocash' ? 'В «Принято» нет наличных — только безнал'
       : `В «Принято» нет наличных ${cur}`);
     if (r === null) return WARN('В отчёте не указано');
-    if (Math.abs(c - r) < 0.005) return OK('Совпадает');
+    if (Math.abs(c - want) < 0.005) {
+      return OK(ch ? `Совпадает с учётом разменной монеты (+${ch} ${cur})` : 'Совпадает');
+    }
     const diff = r - c;
+    const crmTxt = ch ? ` (CRM: ${c} = отчёт ${r} + ${ch} размен)` : '';
     // find — что искать на странице по клику (без знака)
-    return { ...BAD(`Расхождение ${diff > 0 ? '+' : ''}${round(diff)} ${cur}`), find: Math.abs(round(diff)) };
+    return { ...BAD(`Расхождение ${diff > 0 ? '+' : ''}${round(diff)} ${cur}${crmTxt}`), find: Math.abs(round(want - c)) };
   }
 
   // =====================================================================
@@ -872,6 +899,7 @@
   #srp td.ok{background:#e7f6ea;color:#1d6b2f}
   #srp td.warn{background:#fff6d6;color:#7a5a00}
   #srp td.bad{background:#fde8e8;color:#9b1c1c}
+  #srp td.low{background:#f3e8ff;color:#7c3aed}
   #srp td.none{background:#f3f4f6;color:#6b7280}
   #srp input,#srp textarea{width:100%;font:inherit;border:1px solid #9db8e0;border-radius:4px;padding:2px 4px}
   #srp .srp-sub{color:#6b7280;font-size:12px}
@@ -899,7 +927,7 @@
   #srp .srp-reset{margin-top:8px}
   `;
 
-  const ICON = { ok: '✔', warn: '⚠', bad: '✖', none: '…' };
+  const ICON = { ok: '✔', warn: '⚠', bad: '✖', low: '↓', none: '…' };
   let editing = false;
   let collapsed = false;
   try { collapsed = localStorage.getItem('strumReportCollapsed') === '1'; } catch (e) {}
@@ -1106,6 +1134,7 @@
       `Статусы отличаются от отчёта у ${plan.changes.length} т. — нажмите, чтобы проставить`);
     else paintBtn(btnStatus, 'ok', 'Статусы в CRM уже как в отчёте');
     const crmMoney = safe(() => CRM.getMoney());
+    const change = safe(() => CRM.getChange());   // разменная монета, выданная на старте (обычно пусто)
     const show = v => (v === null || v === undefined || v === '') ? '—' : v;
 
     const rows = [];
@@ -1145,16 +1174,21 @@
       repCell(r.key, r.rep, r.hint),
       i === 0 ? ptResult : null)));
 
-    // Валюты: каждая, что есть в отчёте или в CRM (в режиме правки — все)
+    // Валюты: каждая, что есть в отчёте или в CRM (в режиме правки — все).
+    // Разменная монета сдаётся вместе с кассой: «Принято» должно равняться отчёту + разменка.
+    const crmCell = (cur, v) => {
+      const ch = change && change.cur === cur && change.amount ? change.amount : 0;
+      return ch ? `${show(v)} (в т.ч. размен ${ch})` : show(v);
+    };
     CURRENCIES.forEach(cur => {
       const inRep = num(report[cur]) !== null && num(report[cur]) !== 0;
       const inCrm = crmMoney && num(crmMoney[cur]) !== null && num(crmMoney[cur]) !== 0;
       if (!editing && !inRep && !inCrm) return;
       rows.push(el('tr', null,
         el('td', { class: 'srp-param' }, cur),
-        el('td', null, crmMoney ? show(crmMoney[cur]) : '—'),
+        el('td', null, crmMoney ? crmCell(cur, crmMoney[cur]) : '—'),
         repCell(cur, report[cur]),
-        resCell(compareMoney(cur, crmMoney, report[cur]))));
+        resCell(compareMoney(cur, crmMoney, report[cur], change))));
     });
 
     const table = el('table', null,
