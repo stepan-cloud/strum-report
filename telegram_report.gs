@@ -201,14 +201,14 @@ function buildMessage_(d, forDriver) {
   if (routeId) lines.push(`Маршрут: <b><code>${esc_(routeId)}</code></b>`);
   lines.push(SEPARATOR);
   if (km) lines.push(`КМ: <b><code>${esc_(km)}</code></b>`);
-  lines.push(`📍 Всего точек: <b>${totalPoints}</b>`);
+  if (totalPoints) lines.push(`📍 Всего точек: <b>${totalPoints}</b>`);
   if (notDelivered.length) lines.push(`⚠️ Не сдан: <b>${esc_(withT(notDelivered))}</b>`);
   if (notLoaded.length) lines.push(`❌ Не загружен: <b>${esc_(withT(notLoaded))}</b>`);
   Object.keys(money).forEach(cur => {
     if (money[cur]) lines.push(`${cur}: <b>${esc_(money[cur])}</b>`);
   });
   if (comment) {
-    lines.push(SEPARATOR);
+    if (lines[lines.length - 1] !== SEPARATOR) lines.push(SEPARATOR);
     lines.push(`<code>${esc_(comment)}</code>`);
   }
   return lines.join('\n');
