@@ -603,96 +603,19 @@
   const round = n => Math.round(n * 100) / 100;
   const listT = arr => arr.length ? arr.map(n => n + 'т').join(', ') : '—';
 
-  // =====================================================================
-  // РАЗБОР КОММЕНТАРИЯ ВОДИТЕЛЯ
-  //   Текст до первого обозначения точки — общий комментарий к маршруту.
-  //   Дальше каждый кусок относится к точке, обозначенной перед ним:
-  //   «1.», «1)», «1 -», «1т», «1 точка», «На 1 точке», «1-я точка», «1я»,
-  //   «Точка 1», «Адрес № 7», «№7», «ID 004376», «004376» (6 цифр = ID точки),
-  //   «1 точка (004376)». Номер точки — от 1 до 30.
-  //   «1т, 3т - закрыто» — один комментарий на обе точки.
-  // =====================================================================
-  //   Слово «точка» узнаём и с опечатками: «точяка», «тчка», «точька», «тчк» (см. isPointWord).
-  //   «ID» — и как «I'd», «Id:», «айди».
-  const N = String.raw`(?<!\d)(?<n>[1-9]|[12]\d|30)(?!\d)`;
-  const COMMENT_MARKERS = [
-    // «1т», «1 т.», «1 точка», «1-я точка», «на 1 точке», «1я точка маршрута», «3 точяка»
-    { re: String.raw`(?:(?<!\p{L})(?:на|в)\s+)?${N}\s*(?:-?\s*(?:я|ая|ой|й)\s*)?(?:(?<w>\p{L}{3,9})|т\.?)(?!\p{L})(?:\s+маршрута)?`,
-      ok: g => !g.w || isPointWord(g.w) },
-    // «Точка 1», «Адрес № 7», «т.1», «№7», «Тчк 2»
-    { re: String.raw`(?:(?<!\p{L})(?:(?<w>\p{L}{3,9})|т\.)\s*(?:№\s*)?|№\s*)${N}`,
-      ok: g => !g.w || isPointWord(g.w) || /^адрес/i.test(g.w) },
-    // «1я», «1-я», «2-ой»
-    { re: String.raw`${N}-?(?:я|ая|ой)(?!\p{L})` },
-    // в начале строки или после конца предложения: «1.», «1)», «1 -», «1:»
-    { re: String.raw`(?<=(?:^|[\n.;!?])\s*)${N}(?:\s*[.)](?!\d)|\s*[-–—:])` },
-    // «ID 004376», «I'd 004376», «004376»
-    { re: String.raw`(?:(?<!\p{L})(?:i['’\x60]?d|ид|айди)\s*[:№]?\s*)?(?<!\d)(?<id>\d{6})(?!\d)` },
-  ].map(m => ({ ...m, re: new RegExp(m.re, 'giu') }));
-
-  // Слова, похожие на «точка», но ей не являющиеся
-  const NOT_POINT = new Set(['точно', 'точнее', 'тоже', 'только', 'тогда', 'тонна', 'тонны', 'тонн', 'того', 'тому',
-    'тот', 'тут', 'там', 'так', 'тем', 'тех', 'тачка', 'тачки', 'течка', 'тучка', 'точёк']);
-  const POINT_FORMS = ['точка', 'точке', 'точки', 'точку', 'точкой', 'точек'];
-  /** «точка» в любой форме и с опечаткой (1 ошибка, для слов от 6 букв — 2) */
-  function isPointWord(w) {
-    w = w.toLowerCase().replace(/ё/g, 'е');
-    if (w === 'тчк' || /^точк/.test(w)) return true;
-    if (w[0] !== 'т' || NOT_POINT.has(w)) return false;
-    const allowed = w.length >= 6 ? 2 : 1;
-    return POINT_FORMS.some(f => levenshtein(w, f) <= allowed);
+  function readPointComments(value) {
+    try {
+      const entries = JSON.parse(value || '[]');
+      return Array.isArray(entries) ? entries
+        .filter(p => Array.isArray(p) && Number.isInteger(p[0]) && p[0] > 0 &&
+          typeof p[1] === 'string' && p[1].trim())
+        .map(([num, text]) => ({ num, text })) : [];
+    } catch (e) {
+      return [];
+    }
   }
 
-  const SEP_ONLY = /^[\s\-–—:.,;()]*$/;
-
-  /** → { general: '...', points: [{ num, id, text }] } */
-  function parseComment(text) {
-    text = (text || '').replace(/\r/g, '');
-    // Все обозначения точек с их позициями
-    const found = [];
-    COMMENT_MARKERS.forEach(m => {
-      m.re.lastIndex = 0;
-      let x;
-      while ((x = m.re.exec(text))) {
-        const g = x.groups || {};
-        if (m.ok && !m.ok(g)) { m.re.lastIndex = x.index + 1; continue; } // похоже, но не «точка»
-        found.push({
-          start: x.index, end: x.index + x[0].length,
-          num: g.n ? parseInt(g.n, 10) : null,
-          id: g.id || null,
-        });
-      }
-    });
-    // Пересекающиеся: оставляем то, что начинается раньше, при равенстве — длиннее
-    found.sort((a, b) => a.start - b.start || b.end - a.end);
-    const marks = [];
-    found.forEach(f => { if (!marks.length || f.start >= marks[marks.length - 1].end) marks.push(f); });
-
-    // Обозначения подряд (между ними только знаки) — одна группа:
-    // «1 точка (004376)» → номер + ID одной точки; «1т, 3т» → две точки с общим текстом
-    const groups = [];
-    marks.forEach(m => {
-      const g = groups[groups.length - 1];
-      if (g && SEP_ONLY.test(text.slice(g.end, m.start))) {
-        const p = g.points[g.points.length - 1];
-        if (m.num !== null && p.num === null && m.id === null) p.num = m.num;
-        else if (m.id !== null && p.id === null && m.num === null) p.id = m.id;
-        else g.points.push({ num: m.num, id: m.id });
-        g.end = m.end;
-      } else {
-        groups.push({ start: m.start, end: m.end, points: [{ num: m.num, id: m.id }] });
-      }
-    });
-
-    const clean = s => s.replace(/^[\s\-–—:.,;)]+/, '').replace(/[\s\-–—,;(]+$/, '').trim();
-    const general = clean(text.slice(0, groups.length ? groups[0].start : text.length));
-    const points = [];
-    groups.forEach((g, i) => {
-      const t = clean(text.slice(g.end, i + 1 < groups.length ? groups[i + 1].start : text.length));
-      g.points.forEach(p => points.push({ num: p.num, id: p.id, text: t }));
-    });
-    return { general, points };
-  }
+  const pointComments = readPointComments(params.get('pc'));
 
   const normId = id => String(parseInt(id, 10));
 
@@ -702,8 +625,8 @@
    * ровно на незагруженные — оставшиеся точки отчёта по порядку; иначе — по «Порядку объезда».
    */
   function pointIdMap(crmPoints, rep) {
-    const idByNum = new Map(), numById = new Map(), noteById = new Map();
-    if (!crmPoints) return { idByNum, numById, noteById };
+    const idByNum = new Map(), noteById = new Map();
+    if (!crmPoints) return { idByNum, noteById };
     const total = num(rep.pts) || 0, nl = nums(rep.nl);
     let repNums;
     if (crmPoints.length === total) repNums = crmPoints.map((_, i) => i + 1);
@@ -713,30 +636,14 @@
     crmPoints.forEach((p, i) => {
       if (!p.id) return;
       idByNum.set(repNums[i], p.id);
-      numById.set(normId(p.id), repNums[i]);
       noteById.set(normId(p.id), p.note);
     });
-    return { idByNum, numById, noteById };
+    return { idByNum, noteById };
   }
 
-  /**
-   * Строка таблицы комментариев: недостающий номер / ID берём из CRM,
-   * если водитель указал оба и они не сходятся с CRM — предупреждение.
-   */
   function commentPointRow(p, map) {
-    const fromCrm = v => el('span', { class: 'srp-sub', title: 'Взято из CRM' }, v);
-    const crmNum = p.id !== null ? map.numById.get(normId(p.id)) : undefined;
-    const crmId = p.num !== null ? map.idByNum.get(p.num) : undefined;
-
-    let numCell = p.num !== null ? p.num + 'т' : crmNum !== undefined ? fromCrm(crmNum + 'т') : '—';
-    let idCell = p.id !== null ? p.id : crmId ? fromCrm(crmId) : '—';
-    let warn = '';
-    if (p.id !== null && map.numById.size && crmNum === undefined) warn = `Заказа ${p.id} нет в рейсе`;
-    else if (p.num !== null && crmNum !== undefined && crmNum !== p.num) warn = `В CRM ${p.id} — это ${crmNum}т`;
-
-    // Заказ для кнопки «в пометку»: ID водителя, иначе ID из CRM по номеру
-    const targetId = p.id !== null ? p.id : crmId || null;
-    const canWrite = !!(targetId && p.text && map.numById.has(normId(targetId)));
+    const targetId = map.idByNum.get(p.num);
+    const canWrite = Boolean(targetId);
     const key = canWrite ? noteKey(targetId, p.text) : null;
     // Комментарий уже в пометке → кнопка «убрать». Смотрим на саму пометку в CRM
     // (её мог вписать и человек вручную); если пометку прочитать не удалось — на свою запись.
@@ -753,22 +660,16 @@
     }, busy ? '⏳' : done ? '↩️' : '📝');
     if (!canWrite || busy) btnNote.disabled = true;
 
-    // Клик по номеру / ID — прокрутка к строке заказа в CRM с подсветкой.
-    // Номер → заказ CRM под этим номером (или ID водителя, если номера нет); ID → этот заказ.
-    const numTarget = p.num !== null ? crmId || p.id : p.id;
-    const idTarget = p.id !== null ? p.id : crmId || null;
-    const gotoCell = (content, id, label) => el('td', {
-      class: (warn ? 'warn ' : '') + (id ? 'srp-goto' : ''),
-      title: (warn ? warn + '\n' : '') + (id ? `Показать ${label} в списке заказов` : 'Не знаю, какой это заказ в CRM'),
-      onclick: () => gotoOrder(id),
-    }, content);
+    const gotoCell = content => el('td', targetId ? {
+      class: 'srp-goto',
+      title: `Показать заказ ${targetId} в списке заказов`,
+      onclick: () => gotoOrder(targetId),
+    } : null, content);
 
     return el('tr', null,
-      gotoCell(numCell, numTarget, numTarget ? `заказ ${numTarget}` : ''),
-      gotoCell(idCell, idTarget, idTarget ? `заказ ${idTarget}` : ''),
-      el('td', { class: 'srp-cm-text srp-copy', title: 'Нажмите, чтобы скопировать', onclick: () => copyText(p.text) },
-        p.text || '—',
-        warn ? el('div', { class: 'srp-sub' }, '⚠ ' + warn) : null),
+      gotoCell(p.num + 'т'),
+      gotoCell(targetId || '—'),
+      el('td', { class: 'srp-cm-text srp-copy', title: 'Нажмите, чтобы скопировать', onclick: () => copyText(p.text) }, p.text),
       el('td', { class: 'srp-cm-btn' }, btnNote));
   }
 
@@ -1203,14 +1104,13 @@
     if (editing) {
       cmBlocks.push(el('textarea', { 'data-key': 'cm', rows: '4' }, report.cm));
     } else {
-      const cm = parseComment(report.cm);
       // Общий комментарий показываем только если он есть; пустое поле с прочерком не выводим
-      if (cm.general) cmBlocks.push(
-        el('div', { class: 'srp-cm srp-copy', title: 'Нажмите, чтобы скопировать', onclick: () => copyText(cm.general) }, cm.general));
+      if (report.cm) cmBlocks.push(
+        el('div', { class: 'srp-cm srp-copy', title: 'Нажмите, чтобы скопировать', onclick: () => copyText(report.cm) }, report.cm));
       const idMap = pointIdMap(crmPoints, report);
-      if (cm.points.length) cmBlocks.push(el('table', { class: 'srp-cm-pts' },
+      if (pointComments.length) cmBlocks.push(el('table', { class: 'srp-cm-pts' },
         el('thead', null, el('tr', null, el('th', { title: 'Точка' }, 'Т.'), el('th', null, 'ID'), el('th', null, 'Комментарий'), el('th'))),
-        el('tbody', null, cm.points.map(p => commentPointRow(p, idMap)))));
+        el('tbody', null, pointComments.map(p => commentPointRow(p, idMap)))));
     }
 
     const children = [table];

@@ -38,18 +38,8 @@ window.WEB_APP_UID = "<?= uid ?>";
   .field input:focus, .field textarea:focus, .field select:focus { outline: 2px solid var(--accent); border-color: transparent; }
   .field input:disabled { opacity: .5; }
 
-  /* Тип рейса — переключатель */
-  .seg { display: flex; gap: 6px; margin-top: 5px; }
-  .seg label { flex: 1; }
-  .seg input { display: none; }
-  .seg span {
-    display: block; text-align: center; padding: 9px 4px; border-radius: 8px;
-    background: var(--field); border: 1px solid var(--line); font-weight: 400; cursor: pointer;
-  }
-  .seg input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
-
   .kmrow { display: flex; gap: 8px; margin-top: 5px; align-items: center; }
-  .kmrow input { flex: 1; min-width: 0; font: inherit; padding: 9px 10px; color: var(--text);
+  .kmrow > input { flex: 1; min-width: 0; font: inherit; padding: 9px 10px; color: var(--text);
     background: var(--field); border: 1px solid var(--line); border-radius: 8px; }
   .chk { display: flex; align-items: center; gap: 6px; font-weight: 400; white-space: nowrap; cursor: pointer; }
   .chk input { width: 18px; height: 18px; }
@@ -83,28 +73,27 @@ window.WEB_APP_UID = "<?= uid ?>";
 <form id="report" novalidate>
   <h1>Отчёт по маршруту</h1>
 
-  <div class="field">Тип рейса <span class="req">*</span>
-    <div class="seg" id="typeSeg">
-      <label><input type="radio" name="type" value="Розница" checked><span>Розница</span></label>
-      <label><input type="radio" name="type" value="ОПТ"><span>ОПТ</span></label>
-      <label><input type="radio" name="type" value="Розница и ОПТ"><span>Розница и ОПТ</span></label>
+  <div class="field">
+    <label for="route">Номер маршрута</label> <span class="req">*</span>
+    <div class="kmrow">
+      <input type="text" id="route" inputmode="numeric" placeholder="Только цифры">
+      <label class="chk"><input type="checkbox" id="noRoute"><span>Без номера</span></label>
     </div>
   </div>
 
-  <div class="field" id="sec-delivery">Дата доставки <span class="req">*</span>
-    <input type="date" id="delivery">
+  <div class="field" id="sec-km">
+    <label for="km">Фактическая длина маршрута, км</label> <span class="req">*</span>
+    <div class="kmrow">
+      <input type="text" id="km" inputmode="numeric" placeholder="Только цифры">
+      <label class="chk"><input type="checkbox" id="tracker"><span>По трекеру<br>или без км</span></label>
+    </div>
   </div>
 
-  <div id="sec-route">
-    <label class="field">Номер маршрута <span class="req">*</span>
-      <input type="text" id="route" inputmode="numeric" placeholder="Только цифры, например 4521">
-    </label>
-
-    <div class="field">Фактическая длина маршрута, км <span class="req">*</span>
-      <div class="kmrow">
-        <input type="text" id="km" inputmode="numeric" placeholder="Только цифры">
-        <label class="chk"><input type="checkbox" id="tracker"><span>По трекеру</span></label>
-      </div>
+  <div class="field" id="sec-date" style="display:none">
+    <label for="routeDate">Дата маршрута</label> <span class="req">*</span>
+    <div class="kmrow">
+      <input type="text" id="routeDate" inputmode="decimal" placeholder="дд.мм.гггг">
+      <input type="date" id="routeCalendar" aria-label="Выбрать дату маршрута в календаре">
     </div>
   </div>
 
@@ -159,27 +148,25 @@ window.WEB_APP_UID = "<?= uid ?>";
     return e;
   }
 
-  // ===== Тип рейса: какие разделы показывать =====
-  // Розница — маршрут/км, точки, касса розница; ОПТ — дата доставки, касса ОПТ; Розница и ОПТ — всё.
-  var SHOW = {
-    'Розница': ['sec-route', 'sec-points', 'sec-cash-retail'],
-    'ОПТ': ['sec-delivery', 'sec-cash-opt'],
-    'Розница и ОПТ': ['sec-route', 'sec-points', 'sec-cash-retail', 'sec-cash-opt'],
-  };
-  function type() {
-    var r = document.querySelector('input[name=type]:checked');
-    return r ? r.value : 'Розница';
-  }
-  function applyType() {
-    var show = SHOW[type()];
-    ['sec-route', 'sec-delivery', 'sec-points', 'sec-cash-retail', 'sec-cash-opt'].forEach(function (id) {
-      document.getElementById(id).style.display = show.indexOf(id) >= 0 ? '' : 'none';
-    });
-  }
-  document.querySelectorAll('input[name=type]').forEach(function (r) { r.addEventListener('change', applyType); });
-  applyType();
+  var noRoute = document.getElementById('noRoute');
+  var route = document.getElementById('route');
+  var routeDate = document.getElementById('routeDate');
+  var routeCalendar = document.getElementById('routeCalendar');
 
-  // ===== «По трекеру»: выключает поле километража =====
+  function updateRouteFields() {
+    route.disabled = noRoute.checked;
+    document.getElementById('sec-km').style.display = noRoute.checked ? 'none' : '';
+    document.getElementById('sec-date').style.display = noRoute.checked ? '' : 'none';
+  }
+  noRoute.addEventListener('change', updateRouteFields);
+  updateRouteFields();
+  routeCalendar.addEventListener('change', function () {
+    routeDate.value = routeCalendar.value.split('-').reverse().join('.');
+  });
+  routeDate.addEventListener('input', function () {
+    routeCalendar.value = routeDate.value.trim().split('.').reverse().join('-');
+  });
+
   document.getElementById('tracker').addEventListener('change', function (e) {
     var km = document.getElementById('km');
     km.disabled = e.target.checked;
@@ -277,59 +264,44 @@ window.WEB_APP_UID = "<?= uid ?>";
   }
 
   function validate() {
-    var show = SHOW[type()];
-    if (show.indexOf('sec-delivery') >= 0 && !document.getElementById('delivery').value) {
-      return 'Укажите дату доставки.';
-    }
-    if (show.indexOf('sec-route') >= 0) {
-      if (!isInt(document.getElementById('route').value.trim()) || +document.getElementById('route').value < 1) {
+    if (noRoute.checked) {
+      if (!routeCalendar.value) return 'Укажите дату маршрута в формате дд.мм.гггг.';
+    } else {
+      if (!isInt(route.value.trim()) || +route.value < 1) {
         return 'Номер маршрута — целое число больше нуля.';
       }
       if (!document.getElementById('tracker').checked &&
           !isInt(document.getElementById('km').value.trim())) {
-        return 'Укажите километраж (целое число) или поставьте галочку «По трекеру».';
+        return 'Укажите километраж (целое число) или поставьте галочку «По трекеру или без км».';
       }
     }
-    if (show.indexOf('sec-points') >= 0 && pointsBox.children.length < 1) return 'Добавьте хотя бы одну точку.';
-    if (show.indexOf('sec-cash-retail') >= 0 && badCash(cashR.rows())) {
+    if (!pointsBox.children.length) return 'Добавьте хотя бы одну точку.';
+    if (badCash(cashR.rows())) {
       return 'Сумма в кассе розницы — число, например 1500 или 120.50.';
     }
-    if (show.indexOf('sec-cash-opt') >= 0 && badCash(cashO.rows())) {
+    if (badCash(cashO.rows())) {
       return 'Сумма в кассе ОПТ — число, например 1500 или 120.50.';
     }
     return '';
   }
 
   function collect() {
-    var show = SHOW[type()];
-    var data = {
+    var tracker = document.getElementById('tracker').checked;
+    return {
       action: 'report',
       uid: window.WEB_APP_UID || '',
-      type: type(),
-      route: '', km: '', tracker: false, deliveryDate: '',
-      points: [], cash: [], optCash: [],
+      noRoute: noRoute.checked,
+      route: noRoute.checked ? '' : route.value.trim(),
+      routeDate: noRoute.checked ? routeCalendar.value : '',
+      km: noRoute.checked || tracker ? '' : document.getElementById('km').value.trim(),
+      tracker: tracker,
+      points: Array.prototype.map.call(pointsBox.children, function (r) {
+        return { status: r.querySelector('select').value, comment: r.querySelector('input').value.trim() };
+      }),
+      cash: cashR.rows().filter(function (c) { return c.amount !== ''; }),
+      optCash: cashO.rows().filter(function (c) { return c.amount !== ''; }),
       comment: document.getElementById('comment').value.trim(),
     };
-    if (show.indexOf('sec-delivery') >= 0) {
-      data.deliveryDate = document.getElementById('delivery').value;   // yyyy-mm-dd
-    }
-    if (show.indexOf('sec-route') >= 0) {
-      data.route = document.getElementById('route').value.trim();
-      data.tracker = document.getElementById('tracker').checked;
-      data.km = data.tracker ? '' : document.getElementById('km').value.trim();
-    }
-    if (show.indexOf('sec-points') >= 0) {
-      data.points = Array.prototype.map.call(pointsBox.children, function (r) {
-        return { status: r.querySelector('select').value, comment: r.querySelector('input').value.trim() };
-      });
-    }
-    if (show.indexOf('sec-cash-retail') >= 0) {
-      data.cash = cashR.rows().filter(function (c) { return c.amount !== ''; });
-    }
-    if (show.indexOf('sec-cash-opt') >= 0) {
-      data.optCash = cashO.rows().filter(function (c) { return c.amount !== ''; });
-    }
-    return data;
   }
 
   document.getElementById('report').addEventListener('submit', async function (e) {

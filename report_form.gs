@@ -30,7 +30,6 @@
  *   из консоли браузера, зная адрес …/exec. Защита от посторонних — только сама кнопка в чате с ботом.
  */
 
-const REPORT_TYPES = ['Розница', 'ОПТ', 'Розница и ОПТ'];
 const REPORT_STATUS = ['Сдан', 'Не сдан', 'Не загружен'];
 const REPORT_CUR = ['BYN', 'USD', 'EUR', 'RUB'];
 
@@ -96,56 +95,46 @@ function botReportFromWeb_(q, step) {
     return { ok: false, error: 'Вы не подключены к боту — напишите ему /start.' };
   }
 
-  // --- Тип
-  const type = String(q.type || 'Розница');
-  if (REPORT_TYPES.indexOf(type) < 0) return { ok: false, error: 'Неизвестный тип рейса: ' + type };
-  const withRoute = type !== 'ОПТ';      // маршрут и км — не у ОПТ
-  const withPoints = type !== 'ОПТ';
-  const withDelivery = type === 'ОПТ';   // дата доставки — только у ОПТ
-  const withRetailCash = type !== 'ОПТ'; // касса розница — у розницы (и у «розница и ОПТ»)
-  const withOptCash = type !== 'Розница'; // касса ОПТ — у ОПТ (и у «розница и ОПТ»), в отчёт — строкой в комментарий
-
-  // --- Дата доставки (только ОПТ): из формы yyyy-mm-dd → в отчёт дд.мм.гггг
-  let deliveryDate = '';
-  if (withDelivery) {
-    const m = String(q.deliveryDate || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
-    if (!m || Number(m[2]) < 1 || Number(m[2]) > 12 || Number(m[3]) < 1 || Number(m[3]) > 31) {
-      return { ok: false, error: 'Укажите дату доставки.' };
+  const noRoute = q.noRoute === true;
+  let routeDate = '';
+  if (noRoute) {
+    routeDate = String(q.routeDate || '').trim();
+    const date = new Date(routeDate + 'T00:00:00Z');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(routeDate) ||
+        !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== routeDate) {
+      return { ok: false, error: 'Укажите корректную дату маршрута.' };
     }
-    deliveryDate = m[3] + '.' + m[2] + '.' + m[1];
   }
 
   // --- Номер маршрута и километраж
   step('маршрут');
   let route = '';
   let km = '';
-  if (withRoute) {
+  if (!noRoute) {
     route = String(q.route || '').trim();
-    if (!/^\d+$/.test(route)) return { ok: false, error: 'Номер маршрута — целое число больше нуля.' };
+    if (!/^\d+$/.test(route) || Number(route) < 1) return { ok: false, error: 'Номер маршрута — целое число больше нуля.' };
     const tracker = q.tracker === true || q.tracker === 'true';
     km = tracker ? '' : String(q.km || '').trim();
     if (!tracker && !/^\d+$/.test(km)) {
-      return { ok: false, error: 'Километраж — целое число, либо поставьте галочку «По трекеру».' };
+      return { ok: false, error: 'Километраж — целое число, либо поставьте галочку «По трекеру или без км».' };
     }
   }
 
   // --- Точки
   step('точки');
   const points = [];
-  if (withPoints) {
-    const list = Array.isArray(q.points) ? q.points : [];
-    if (!list.length) return { ok: false, error: 'Добавьте хотя бы одну точку.' };
-    for (let i = 0; i < list.length; i++) {
-      const st = String(list[i].status || '');
-      if (REPORT_STATUS.indexOf(st) < 0) return { ok: false, error: 'Точка ' + (i + 1) + ': неизвестный статус.' };
-      points.push({ label: String(i + 1), value: st, comment: String(list[i].comment || '').trim() });
-    }
+  const list = Array.isArray(q.points) ? q.points : [];
+  if (!list.length) return { ok: false, error: 'Добавьте хотя бы одну точку.' };
+  for (let i = 0; i < list.length; i++) {
+    const st = String(list[i].status || '');
+    if (REPORT_STATUS.indexOf(st) < 0) return { ok: false, error: 'Точка ' + (i + 1) + ': неизвестный статус.' };
+    points.push({ label: String(i + 1), value: st, comment: String(list[i].comment || '').trim() });
   }
 
   // --- Кассы
   step('касса');
   const money = {};   // касса розница → валюты отчёта
-  const optCash = []; // касса ОПТ → строкой в комментарий
+  const optCash = []; // касса ОПТ → отдельная строка отчёта
   const cashCheck = list => {
     if (list.length > REPORT_CUR.length) return 'В кассе не больше ' + REPORT_CUR.length + ' валют.';
     for (let i = 0; i < list.length; i++) {
@@ -161,28 +150,14 @@ function botReportFromWeb_(q, step) {
     }
     return '';
   };
-  if (withRetailCash) {
-    const list = Array.isArray(q.cash) ? q.cash : [];
-    const err = cashCheck(list);
-    if (err) return { ok: false, error: err };
-    list.forEach(c => { money[String(c.cur).toUpperCase()] = String(c.amount).trim(); });
-  }
-  if (withOptCash) {
-    const list = Array.isArray(q.optCash) ? q.optCash : [];
-    const err = cashCheck(list);
-    if (err) return { ok: false, error: 'Касса ОПТ: ' + err };
-    list.forEach(c => optCash.push({ cur: String(c.cur).toUpperCase(), amount: String(c.amount).trim() }));
-  }
-
-  // --- Комментарий: касса ОПТ, комментарии к точкам, общий комментарий
-  const commentParts = [];
-  if (optCash.length) {
-    commentParts.push('Касса ОПТ: ' + optCash.map(c => c.cur + ' ' + c.amount).join(', '));
-  }
-  points.forEach(p => { if (p.comment) commentParts.push('Точка ' + p.label + ': ' + p.comment); });
-  const general = String(q.comment || '').trim();
-  if (general) commentParts.push(general);
-  const comment = commentParts.join('\n');
+  const retail = Array.isArray(q.cash) ? q.cash : [];
+  const retailError = cashCheck(retail);
+  if (retailError) return { ok: false, error: retailError };
+  retail.forEach(c => { money[String(c.cur).toUpperCase()] = String(c.amount).trim(); });
+  const wholesale = Array.isArray(q.optCash) ? q.optCash : [];
+  const optError = cashCheck(wholesale);
+  if (optError) return { ok: false, error: 'Касса ОПТ: ' + optError };
+  wholesale.forEach(c => optCash.push({ cur: String(c.cur).toUpperCase(), amount: String(c.amount).trim() }));
 
   // --- ФИО водителя (driver найден выше по uid из адреса кнопки)
   step('имя');
@@ -191,13 +166,13 @@ function botReportFromWeb_(q, step) {
   step('отправка');
   sendReport_({
     name: name,
-    type: type,
+    routeDate: routeDate,
     routeRaw: route,
     km: km,
-    deliveryDate: deliveryDate,
     points: points,
     byn: money.BYN || '', usd: money.USD || '', eur: money.EUR || '', rub: money.RUB || '',
-    comment: comment,
+    optCash: optCash,
+    comment: String(q.comment || '').trim(),
   });
   return { ok: true, driver: name };
 }

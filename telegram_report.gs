@@ -43,10 +43,8 @@ const ST_NOT_LOADED = 'Не загружен';
 
 // ===== ЗАПУСК =====
 
-/** Срабатывает при каждой отправке формы (через триггер). */
-function onFormSubmitHandler(e) {
-  sendReport_(dataFromResponse_(e.response));
-}
+/** Старый триггер Google Формы отключён. Отчёт отправляется через форму бота. */
+function onFormSubmitHandler() {}
 
 /**
  * Отчёт в группу, затем копия водителю (бот, driver_bot.gs).
@@ -62,15 +60,6 @@ function sendReport_(d) {
     }
   }
   return messageId;
-}
-
-/** Запустить ОДИН раз вручную: создаёт триггер на отправку формы. */
-function setupTrigger() {
-  const form = FormApp.getActiveForm();
-  ScriptApp.getProjectTriggers()
-    .filter(t => t.getHandlerFunction() === 'onFormSubmitHandler')
-    .forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('onFormSubmitHandler').forForm(form).onFormSubmit().create();
 }
 
 /** Тест: отправляет сообщение по тестовому ответу TEST_ANSWER и копию водителю. */
@@ -148,6 +137,8 @@ function buildMessage_(d, forDriver) {
   const routeId = extractRouteId_(clean(d.routeRaw));
   const km = clean(d.km);
   const comment = clean(d.comment);
+  const pointComments = d.points.filter(p => clean(p.comment))
+    .map(p => [Number(p.label), clean(p.comment)]);
   const money = { BYN: clean(d.byn), USD: clean(d.usd), EUR: clean(d.eur), RUB: clean(d.rub) };
 
   // --- Точки
@@ -175,18 +166,16 @@ function buildMessage_(d, forDriver) {
     eur: money.EUR,
     rub: money.RUB,
     cm: comment,
+    pc: pointComments.length ? JSON.stringify(pointComments) : '',
     k: bot.k || '',
     bot: bot.bot || '',
   });
 
   const withT = arr => arr.map(n => n + 'т').join(', ');
 
-  // Первая строка: у ОПТ — «ОПТ: дд Фамилия Имя» (жирным, без ссылки — у ОПТ нет номера маршрута),
-  // отдельные строки «Тип» и «Дата доставки» не выводятся. Остальные типы — как раньше (ФИО ссылкой на CRM).
-  const isOpt = clean(d.type) === 'ОПТ';
-  const optDay = clean(d.deliveryDate).slice(0, 2);   // день из дд.мм.гггг
-  const firstLine = isOpt
-    ? `<b>ОПТ:${optDay ? ' ' + esc_(optDay) : ''} ${esc_(name)}</b>`
+  const optDay = clean(d.routeDate).slice(8, 10);
+  const firstLine = optDay
+    ? `<b>ОПТ: ${esc_(optDay)} ${esc_(name.split(/\s+/)[0])}</b>`
     : forDriver || !routeId ? `<b>${esc_(name)}</b>` : `<b><a href="${esc_(link)}">${esc_(name)}</a></b>`;
 
   const lines = [firstLine];
@@ -199,6 +188,14 @@ function buildMessage_(d, forDriver) {
   Object.keys(money).forEach(cur => {
     if (money[cur]) lines.push(`${cur}: <b>${esc_(money[cur])}</b>`);
   });
+  if (d.optCash && d.optCash.length) {
+    const cash = d.optCash.map(c => c.cur + ' ' + c.amount).join(', ');
+    lines.push(`Касса ОПТ: <b>${esc_(cash)}</b>`);
+  }
+  if (pointComments.length) {
+    if (lines[lines.length - 1] !== SEPARATOR) lines.push(SEPARATOR);
+    pointComments.forEach(([number, text]) => lines.push(`Точка ${number}: <code>${esc_(text)}</code>`));
+  }
   if (comment) {
     if (lines[lines.length - 1] !== SEPARATOR) lines.push(SEPARATOR);
     lines.push(`<code>${esc_(comment)}</code>`);
@@ -212,7 +209,7 @@ function buildMessage_(d, forDriver) {
  * Доп. данные идут ДО знака #, чтобы не мешать CRM открывать маршрут.
  * Пустые параметры не добавляются.
  *   fio — ФИО, pts — всего точек, ns — не сданы, nl — не загружены,
- *   km — км, byn/usd/eur/rub — суммы, cm — комментарий,
+ *   km — км, byn/usd/eur/rub — суммы, cm — комментарий маршрута, pc — пары [номер точки, комментарий],
  *   k — подпись рейса, bot — путь веб-приложения бота («macros/s/…») для «маршрут завершён».
  */
 function buildCrmLink_(routeId, data) {
