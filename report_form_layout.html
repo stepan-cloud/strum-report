@@ -90,11 +90,8 @@ window.WEB_APP_UID = "<?= uid ?>";
   </div>
 
   <div class="field" id="sec-date" style="display:none">
-    <label for="routeDate">Дата маршрута</label> <span class="req">*</span>
-    <div class="kmrow">
-      <input type="text" id="routeDate" inputmode="decimal" placeholder="дд.мм.гггг">
-      <input type="date" id="routeCalendar" aria-label="Выбрать дату маршрута в календаре">
-    </div>
+    <label for="routeCalendar">Дата маршрута</label> <span class="req">*</span>
+    <input type="date" id="routeCalendar">
   </div>
 
   <fieldset class="field" id="sec-points">
@@ -150,7 +147,6 @@ window.WEB_APP_UID = "<?= uid ?>";
 
   var noRoute = document.getElementById('noRoute');
   var route = document.getElementById('route');
-  var routeDate = document.getElementById('routeDate');
   var routeCalendar = document.getElementById('routeCalendar');
 
   function updateRouteFields() {
@@ -160,12 +156,10 @@ window.WEB_APP_UID = "<?= uid ?>";
   }
   noRoute.addEventListener('change', updateRouteFields);
   updateRouteFields();
-  routeCalendar.addEventListener('change', function () {
-    routeDate.value = routeCalendar.value.split('-').reverse().join('.');
+  routeCalendar.addEventListener('keydown', function (e) {
+    if (/^\d$/.test(e.key)) e.preventDefault();
   });
-  routeDate.addEventListener('input', function () {
-    routeCalendar.value = routeDate.value.trim().split('.').reverse().join('-');
-  });
+  routeCalendar.addEventListener('paste', function (e) { e.preventDefault(); });
 
   document.getElementById('tracker').addEventListener('change', function (e) {
     var km = document.getElementById('km');
@@ -265,7 +259,7 @@ window.WEB_APP_UID = "<?= uid ?>";
 
   function validate() {
     if (noRoute.checked) {
-      if (!routeCalendar.value) return 'Укажите дату маршрута в формате дд.мм.гггг.';
+      if (!routeCalendar.value) return 'Выберите дату маршрута в календаре.';
     } else {
       if (!isInt(route.value.trim()) || +route.value < 1) {
         return 'Номер маршрута — целое число больше нуля.';
