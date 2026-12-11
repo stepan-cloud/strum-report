@@ -153,6 +153,7 @@ window.WEB_APP_UID = "<?= uid ?>";
     route.disabled = noRoute.checked;
     document.getElementById('sec-km').style.display = noRoute.checked ? 'none' : '';
     document.getElementById('sec-date').style.display = noRoute.checked ? '' : 'none';
+    document.getElementById('sec-cash-retail').style.display = noRoute.checked ? 'none' : '';
   }
   noRoute.addEventListener('change', updateRouteFields);
   updateRouteFields();
@@ -270,7 +271,7 @@ window.WEB_APP_UID = "<?= uid ?>";
       }
     }
     if (!pointsBox.children.length) return 'Добавьте хотя бы одну точку.';
-    if (badCash(cashR.rows())) {
+    if (!noRoute.checked && badCash(cashR.rows())) {
       return 'Сумма в кассе розницы — число, например 1500 или 120.50.';
     }
     if (badCash(cashO.rows())) {
@@ -292,7 +293,7 @@ window.WEB_APP_UID = "<?= uid ?>";
       points: Array.prototype.map.call(pointsBox.children, function (r) {
         return { status: r.querySelector('select').value, comment: r.querySelector('input').value.trim() };
       }),
-      cash: cashR.rows().filter(function (c) { return c.amount !== ''; }),
+      cash: noRoute.checked ? [] : cashR.rows().filter(function (c) { return c.amount !== ''; }),
       optCash: cashO.rows().filter(function (c) { return c.amount !== ''; }),
       comment: document.getElementById('comment').value.trim(),
     };
