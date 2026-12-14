@@ -900,12 +900,27 @@
   const btnSend = el('button', { class: 'srp-icon', onclick: () => notifyDriver('') }, '📨');
   btnSend.style.display = 'none';
 
+  function firstPointRate() {
+    const cells = [...document.querySelectorAll('tr > td.rt-ceny')];
+    const points = cells.map((cell, index) => ({
+      cell, num: Number(cell.parentElement.querySelector(ORDER_INPUT)?.value) || index + 1
+    }));
+    for (const { cell } of points.sort((a, b) => a.num - b.num)) {
+      for (const div of cell.querySelectorAll(':scope > div')) {
+        const match = div.textContent.trim().match(/^\(\s*(\d+(?:[.,]\d+)?)\s*\)$/);
+        const rate = match && Number(match[1].replace(',', '.'));
+        if (rate > 0 && Number.isFinite(rate)) return rate;
+      }
+    }
+    return null;
+  }
+
   function readPayDetails() {
     const root = document.querySelector('.rt-cifry');
     if (!root) return null;
     const field = key => root.querySelector(`input[onchange*="'${key}'"]`);
     const number = value => Number(String(value || '').replace(/\s/g, '').replace(',', '.')) || 0;
-    const details = {};
+    const details = { usdRate: firstPointRate() };
     for (const key of ['km_coef', 'mkad_in_qty', 'mkad_in_price', 'mkad_out_qty', 'mkad_out_price',
       'opt_cost', 'extra_dzerzhinsk', 'extra_senica', 'repair', 'fines_bonus']) {
       const input = root.querySelector(`input[type="text"][onchange*="'${key}'"]`);

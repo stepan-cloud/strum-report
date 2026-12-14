@@ -930,18 +930,19 @@ function botPayDetails_(details, pay) {
     ['Сеница', get('extra_senica')], ['Ремонт', get('repair')],
     ['Штрафы/премии', get('fines_bonus')], ['На карту', -get('card')]
   ];
-  // Восстанавливаем оплату точек из итога, сохраняя знаки удержаний.
+  // Итог нужен только для сверки состава розницы и округления.
   const routeCents = adjustments.reduce((rest, [, value]) => rest - Math.round(value * 100),
     Math.round(pay * 100));
   let base = retail;
   const mileage = Math.round(km * coef);
-  if (usdCents > 0 && !missingPrice) {
+  const rate = get('usdRate');
+  const pointCents = rate > 0 && !missingPrice ? Math.round(usdCents * rate) : 0;
+  if (pointCents > 0) {
     // Если розница уже включает точки, отделяем округлённую оплату пробега.
     if (routeCents === Math.round(retail * 100) && retail > mileage && mileage >= 0 &&
         (!km || coef > 0)) base = mileage;
     else if (!retail && mileage > 0) base = mileage;
   }
-  const pointCents = routeCents - Math.round(base * 100);
   const parts = [];
   function add(label, value) {
     const cents = Math.round(value * 100);
@@ -952,14 +953,17 @@ function botPayDetails_(details, pay) {
     parts.push({ cents, term: (sign ? sign + ' ' : '') + amount });
   }
   add(base === retail ? 'Розница' : 'За пробег', base);
-  if (usdCents > 0 && !missingPrice && pointCents > 0) {
-    const rate = pointCents / usdCents;
-    const shown = Number(rate.toFixed(4));
-    lines.push('Расчётный курс: ' + botMoney_(pointCents / 100) + ' BYN ÷ ' +
-      botMoney_(usdCents / 100) + ' $ ' + (shown === rate ? '= ' : '≈ ') + fmt(shown) + ' BYN/$');
-    add('За точки', pointCents / 100);
+  if (pointCents > 0) {
+    lines.push('Курс CRM: 1 $ = ' + fmt(rate) + ' BYN');
+    const rounded = Math.round(pointCents / 100);
+    const useRounded = rounded > 0 && rounded * 100 !== pointCents &&
+      Math.round(base * 100) + rounded * 100 === routeCents;
+    lines.push('За точки: ' + botMoney_(usdCents / 100) + ' $ × ' + fmt(rate) + ' = ' +
+      botMoney_(pointCents / 100) + ' BYN' + (useRounded ? ' → ' + rounded + ' BYN' : ''));
+    const cents = useRounded ? rounded * 100 : pointCents;
+    parts.push({ cents, term: (parts.length ? '+ ' : '') + botMoney_(cents / 100) });
   } else if (missingPrice || usdCents > 0) {
-    lines.push('Курс по данным CRM определить не удалось.');
+    lines.push(missingPrice ? 'Не указана цена точки.' : 'В точках маршрута нет курса доллара.');
   }
   for (const [label, value] of adjustments) add(label, value);
   if (!lines.length) return '';
