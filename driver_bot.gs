@@ -889,7 +889,8 @@ function botRouteDone_(q, step) {
     const copy = mine.filter(x => x.report === report.id && (x.kind === BOT_KIND.copy || !x.kind)).pop();
     if (q.action === 'check') return { ok: true, check: true, driver: name, sum: sum, copy: copy ? copy.id : '' };
     step('отправка водителю');
-    const html = '🏁 Маршрут <b>№' + esc_(route) + '</b> завершён.\nИтого водителю: <b>' + esc_(sum) + '</b>';
+    const html = '🏁 Маршрут <b>№' + esc_(route) + '</b> завершён.\n' +
+      botPayDetails_(q.details, pay) + 'Итого водителю: <b>' + esc_(sum) + '</b>';
     const sentId = copy ? botReply_(driver.id, copy.id, html) : botSend_(driver.id, html);
     step('запись в «Сообщения»');
     botSaveMessage_(ss, { chat: driver.id, id: String(sentId), route: route, report: report.id,
@@ -900,6 +901,52 @@ function botRouteDone_(q, step) {
   } finally {
     if (locked) lock.releaseLock();
   }
+}
+
+function botPayDetails_(details, pay) {
+  if (!details) return '';
+  const get = key => Number.isFinite(details[key]) && Math.abs(details[key]) < 1e9 ? details[key] : 0;
+  const fmt = n => String(n).replace('.', ',');
+  const lines = [];
+  const km = get('km'), coef = get('km_coef'), retail = get('retail');
+  if (km && coef) {
+    const amount = Math.round(km * coef * 100) / 100;
+    const rounded = retail && retail !== amount && Math.round(amount) === retail;
+    lines.push('Пробег: ' + fmt(km) + ' км × ' + fmt(coef) + ' = ' + botMoney_(amount) +
+      (rounded ? ' → ' + botMoney_(retail) : '') + ' BYN');
+  } else if (km) lines.push('Длина маршрута: ' + fmt(km) + ' км');
+  else if (coef) lines.push('Коэффициент: ' + fmt(coef));
+  for (const [prefix, label] of [['mkad_in', 'Точки в МКАД'], ['mkad_out', 'Точки за МКАД']]) {
+    const qty = get(prefix + '_qty'), price = get(prefix + '_price');
+    if (qty) lines.push(label + ': ' + fmt(qty) + (price
+      ? ' × ' + fmt(price) + ' = ' + botMoney_(qty * price) + ' $' : ''));
+  }
+
+  // Точки уже учтены в стоимости розницы CRM. Не складываем доллары с BYN.
+  const parts = [];
+  function add(label, value) {
+    const cents = Math.round(value * 100);
+    if (!cents) return;
+    const sign = cents < 0 ? '−' : parts.length ? '+' : '';
+    const amount = botMoney_(Math.abs(cents) / 100);
+    lines.push(label + ': ' + sign + amount + ' BYN');
+    parts.push({ cents, term: (sign ? sign + ' ' : '') + amount });
+  }
+  add('Розница', retail);
+  add('ОПТ', get('opt_cost'));
+  add('Дзержинск', get('extra_dzerzhinsk'));
+  add('Сеница', get('extra_senica'));
+  add('Ремонт', get('repair'));
+  add('Штрафы/премии', get('fines_bonus'));
+  add('На карту', -get('card'));
+  if (!lines.length) return '';
+  lines.push('');
+  if (parts.reduce((sum, p) => sum + p.cents, 0) !== Math.round(pay * 100)) {
+    lines.push('Расшифровка неполная. Итог взят из CRM.');
+  } else if (parts.length > 1) {
+    lines.push('На руки: ' + parts.map(p => p.term).join(' ') + ' = ' + botMoney_(pay) + ' BYN');
+  }
+  return '\n' + lines.join('\n') + '\n';
 }
 
 /** 1234.5 → «1 234,50», 1500 → «1 500». */

@@ -900,6 +900,31 @@
   const btnSend = el('button', { class: 'srp-icon', onclick: () => notifyDriver('') }, '📨');
   btnSend.style.display = 'none';
 
+  function readPayDetails() {
+    const root = document.querySelector('.rt-cifry');
+    if (!root) return null;
+    const field = key => root.querySelector(`input[onchange*="'${key}'"]`);
+    const number = value => Number(String(value || '').replace(/\s/g, '').replace(',', '.')) || 0;
+    const details = {};
+    for (const key of ['km_coef', 'mkad_in_qty', 'mkad_in_price', 'mkad_out_qty', 'mkad_out_price',
+      'opt_cost', 'extra_dzerzhinsk', 'extra_senica', 'repair', 'fines_bonus']) {
+      const input = root.querySelector(`input[type="text"][onchange*="'${key}'"]`);
+      if (input) details[key] = number(input.value);
+    }
+    const cost = root.querySelector('#rtCost');
+    details.retail = number(cost?.value);
+    details.km = number(root.querySelector('#rtLen')?.value);
+    details.card = number(root.querySelector('#rtCard')?.value);
+    // Пустой коэффициент означает тариф из настроек CRM.
+    if (!details.km_coef && !field('km_coef')?.value.trim()) {
+      const formula = cost?.closest('.fld')?.title || '';
+      const hint = field('km_coef')?.placeholder || '';
+      details.km_coef = number(formula.match(/розница\s+[\d.,]+\s*×\s*([\d.,]+)/i)?.[1]
+        || hint.match(/из настроек\s+([\d.,]+)/i)?.[1]);
+    }
+    return details;
+  }
+
   /**
    * Бот пишет водителю «Маршрут №… завершён. Итого водителю: BYN …» (ответом на его копию отчёта).
    * Запрос — к веб-приложению Apps Script (driver_bot.gs, doPost); итог — подсказкой внизу окна.
@@ -918,7 +943,7 @@
     say('Пишу водителю…', 20000);
     try {
       // text/plain — простой запрос, браузер отправляет его на другой сайт без предварительной проверки
-      const body = { action: 'done', route, k: BOT_KEY, pay };
+      const body = { action: 'done', route, k: BOT_KEY, pay, details: safe(readPayDetails) };
       if (sendAgain) body.force = true;  // красная кнопка — отправить ещё раз, несмотря на «уже сообщено»
       const res = await fetch(BOT_URL, { method: 'POST', body: JSON.stringify(body) });
       const d = await res.json();
