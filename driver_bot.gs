@@ -911,7 +911,7 @@ function botPayDetails_(details, pay) {
   const km = get('km'), coef = get('km_coef'), retail = get('retail');
   const mileage = Math.round(km * coef * 100) / 100;
   if (km && coef) {
-    lines.push('<b>Пробег: ' + fmt(km) + ' км × ' + fmt(coef) + ' = ' + botMoney_(mileage) + '</b>');
+    lines.push('<b>Пробег: ' + fmt(km) + ' км × ' + fmt(coef) + ' = ' + botMoney_(mileage) + ' BYN</b>');
   } else if (km) lines.push('Длина маршрута: ' + fmt(km) + ' км');
   else if (coef) lines.push('Коэффициент: ' + fmt(coef));
   let usdCents = 0, missingPrice = false;
