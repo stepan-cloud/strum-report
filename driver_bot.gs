@@ -890,7 +890,7 @@ function botRouteDone_(q, step) {
     if (q.action === 'check') return { ok: true, check: true, driver: name, sum: sum, copy: copy ? copy.id : '' };
     step('отправка водителю');
     const html = '🏁 Маршрут <b>№' + esc_(route) + '</b> завершён.\n' +
-      botPayDetails_(q.details, pay) + 'Итого водителю: <b>' + esc_(sum) + '</b>';
+      botPayDetails_(q.details, pay) + 'Итого водителю: <b>' + botMoney_(pay) + ' BYN</b>';
     const sentId = copy ? botReply_(driver.id, copy.id, html) : botSend_(driver.id, html);
     step('запись в «Сообщения»');
     botSaveMessage_(ss, { chat: driver.id, id: String(sentId), route: route, report: report.id,
@@ -909,11 +909,9 @@ function botPayDetails_(details, pay) {
   const fmt = n => String(n).replace('.', ',');
   const lines = [];
   const km = get('km'), coef = get('km_coef'), retail = get('retail');
+  const mileage = Math.round(km * coef * 100) / 100;
   if (km && coef) {
-    const amount = Math.round(km * coef * 100) / 100;
-    const rounded = retail && retail !== amount && Math.round(amount) === retail;
-    lines.push('Пробег: ' + fmt(km) + ' км × ' + fmt(coef) + ' = ' + botMoney_(amount) +
-      (rounded ? ' → ' + botMoney_(retail) : '') + ' BYN');
+    lines.push('<b>Пробег: ' + fmt(km) + ' км × ' + fmt(coef) + ' = ' + botMoney_(mileage) + '</b>');
   } else if (km) lines.push('Длина маршрута: ' + fmt(km) + ' км');
   else if (coef) lines.push('Коэффициент: ' + fmt(coef));
   let usdCents = 0, missingPrice = false;
@@ -925,55 +923,52 @@ function botPayDetails_(details, pay) {
       ? ' × ' + fmt(price) + ' = ' + botMoney_(qty * price) + ' $' : ''));
   }
 
+  const reason = typeof details.fineReason === 'string'
+    ? esc_(details.fineReason.replace(/\s+/g, ' ').trim().slice(0, 200)) : '';
   const adjustments = [
     ['ОПТ', get('opt_cost')], ['Дзержинск', get('extra_dzerzhinsk')],
     ['Сеница', get('extra_senica')], ['Ремонт', get('repair')],
-    ['Штрафы/премии', get('fines_bonus')], ['На карту', -get('card')]
+    [reason || 'Штрафы/премии', get('fines_bonus')], ['На карту', -get('card')]
   ];
   // Итог нужен только для сверки состава розницы и округления.
   const routeCents = adjustments.reduce((rest, [, value]) => rest - Math.round(value * 100),
     Math.round(pay * 100));
-  let base = retail;
-  const mileage = Math.round(km * coef);
   const rate = get('usdRate');
   const pointCents = rate > 0 && !missingPrice ? Math.round(usdCents * rate) : 0;
-  if (pointCents > 0) {
-    // Если розница уже включает точки, отделяем округлённую оплату пробега.
-    if (routeCents === Math.round(retail * 100) && retail > mileage && mileage >= 0 &&
-        (!km || coef > 0)) base = mileage;
-    else if (!retail && mileage > 0) base = mileage;
-  }
   const parts = [];
-  function add(label, value) {
+  function add(label, value, adjustment = false) {
     const cents = Math.round(value * 100);
     if (!cents) return;
     const sign = cents < 0 ? '−' : parts.length ? '+' : '';
     const amount = botMoney_(Math.abs(cents) / 100);
-    lines.push(label + ': ' + sign + amount + ' BYN');
+    if (label) lines.push(label + ': ' + (sign || (adjustment ? '+' : '')) + amount + ' BYN');
     parts.push({ cents, term: (sign ? sign + ' ' : '') + amount });
   }
-  add(base === retail ? 'Розница' : 'За пробег', base);
+  // Сохраняем копейки до итога. Ручную стоимость CRM показываем отдельно.
+  const includesPoints = pointCents > 0 && routeCents === Math.round(retail * 100) &&
+    Math.abs(retail - mileage - pointCents / 100) <= 1;
+  if (!retail || includesPoints || retail === mileage || retail === Math.round(mileage)) {
+    add('', mileage);
+  } else {
+    add('Розница по CRM', retail);
+  }
   if (pointCents > 0) {
-    lines.push('Курс CRM: 1 $ = ' + fmt(rate) + ' BYN');
-    const rounded = Math.round(pointCents / 100);
-    const useRounded = rounded > 0 && rounded * 100 !== pointCents &&
-      Math.round(base * 100) + rounded * 100 === routeCents;
-    lines.push('За точки: ' + botMoney_(usdCents / 100) + ' $ × ' + fmt(rate) + ' = ' +
-      botMoney_(pointCents / 100) + ' BYN' + (useRounded ? ' → ' + rounded + ' BYN' : ''));
-    const cents = useRounded ? rounded * 100 : pointCents;
-    parts.push({ cents, term: (parts.length ? '+ ' : '') + botMoney_(cents / 100) });
+    lines.push('<b>За точки: ' + botMoney_(usdCents / 100) + ' $ × ' + fmt(rate) + ' = ' +
+      botMoney_(pointCents / 100) + ' BYN</b>');
+    add('', pointCents / 100);
   } else if (missingPrice || usdCents > 0) {
     lines.push(missingPrice ? 'Не указана цена точки.' : 'В точках маршрута нет курса доллара.');
   }
-  for (const [label, value] of adjustments) add(label, value);
+  for (const [label, value] of adjustments) add(label, value, true);
   if (!lines.length) return '';
   lines.push('');
-  if (parts.reduce((sum, p) => sum + p.cents, 0) !== Math.round(pay * 100)) {
+  const calculated = parts.reduce((sum, p) => sum + p.cents, 0) / 100;
+  if (calculated !== pay && Math.round(calculated) !== pay) {
     lines.push('Расшифровка неполная. Итог взят из CRM.');
   } else if (parts.length > 1) {
-    lines.push('На руки: ' + parts.map(p => p.term).join(' ') + ' = ' + botMoney_(pay) + ' BYN');
+    lines.push('Вычисление: ' + parts.map(p => p.term).join(' ') + ' = ' + botMoney_(calculated));
   }
-  return '\n' + lines.join('\n') + '\n';
+  return '\n' + lines.join('\n') + (lines[lines.length - 1] ? '\n\n' : '\n');
 }
 
 /** 1234.5 → «1 234,50», 1500 → «1 500». */

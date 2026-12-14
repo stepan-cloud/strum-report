@@ -959,6 +959,12 @@
     try {
       // text/plain — простой запрос, браузер отправляет его на другой сайт без предварительной проверки
       const body = { action: 'done', route, k: BOT_KEY, pay, details: safe(readPayDetails) };
+      if (body.details?.fines_bonus) {
+        const amount = body.details.fines_bonus;
+        const label = amount < 0 ? 'Причина штрафа' : 'Причина премии';
+        const reason = window.prompt(`${label} (${Math.abs(amount)} BYN) для водителя.\nПустое поле или «Отмена» — отправить с подписью «Штрафы/премии».`);
+        if (reason?.trim()) body.details.fineReason = reason.trim().slice(0, 200);
+      }
       if (sendAgain) body.force = true;  // красная кнопка — отправить ещё раз, несмотря на «уже сообщено»
       const res = await fetch(BOT_URL, { method: 'POST', body: JSON.stringify(body) });
       const d = await res.json();
