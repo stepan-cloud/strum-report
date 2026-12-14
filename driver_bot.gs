@@ -916,13 +916,32 @@ function botPayDetails_(details, pay) {
       (rounded ? ' → ' + botMoney_(retail) : '') + ' BYN');
   } else if (km) lines.push('Длина маршрута: ' + fmt(km) + ' км');
   else if (coef) lines.push('Коэффициент: ' + fmt(coef));
+  let usdCents = 0, missingPrice = false;
   for (const [prefix, label] of [['mkad_in', 'Точки в МКАД'], ['mkad_out', 'Точки за МКАД']]) {
     const qty = get(prefix + '_qty'), price = get(prefix + '_price');
+    if (qty && !price) missingPrice = true;
+    usdCents += Math.round(qty * price * 100);
     if (qty) lines.push(label + ': ' + fmt(qty) + (price
       ? ' × ' + fmt(price) + ' = ' + botMoney_(qty * price) + ' $' : ''));
   }
 
-  // Точки уже учтены в стоимости розницы CRM. Не складываем доллары с BYN.
+  const adjustments = [
+    ['ОПТ', get('opt_cost')], ['Дзержинск', get('extra_dzerzhinsk')],
+    ['Сеница', get('extra_senica')], ['Ремонт', get('repair')],
+    ['Штрафы/премии', get('fines_bonus')], ['На карту', -get('card')]
+  ];
+  // Восстанавливаем оплату точек из итога, сохраняя знаки удержаний.
+  const routeCents = adjustments.reduce((rest, [, value]) => rest - Math.round(value * 100),
+    Math.round(pay * 100));
+  let base = retail;
+  const mileage = Math.round(km * coef);
+  if (usdCents > 0 && !missingPrice) {
+    // Если розница уже включает точки, отделяем округлённую оплату пробега.
+    if (routeCents === Math.round(retail * 100) && retail > mileage && mileage >= 0 &&
+        (!km || coef > 0)) base = mileage;
+    else if (!retail && mileage > 0) base = mileage;
+  }
+  const pointCents = routeCents - Math.round(base * 100);
   const parts = [];
   function add(label, value) {
     const cents = Math.round(value * 100);
@@ -932,13 +951,17 @@ function botPayDetails_(details, pay) {
     lines.push(label + ': ' + sign + amount + ' BYN');
     parts.push({ cents, term: (sign ? sign + ' ' : '') + amount });
   }
-  add('Розница', retail);
-  add('ОПТ', get('opt_cost'));
-  add('Дзержинск', get('extra_dzerzhinsk'));
-  add('Сеница', get('extra_senica'));
-  add('Ремонт', get('repair'));
-  add('Штрафы/премии', get('fines_bonus'));
-  add('На карту', -get('card'));
+  add(base === retail ? 'Розница' : 'За пробег', base);
+  if (usdCents > 0 && !missingPrice && pointCents > 0) {
+    const rate = pointCents / usdCents;
+    const shown = Number(rate.toFixed(4));
+    lines.push('Расчётный курс: ' + botMoney_(pointCents / 100) + ' BYN ÷ ' +
+      botMoney_(usdCents / 100) + ' $ ' + (shown === rate ? '= ' : '≈ ') + fmt(shown) + ' BYN/$');
+    add('За точки', pointCents / 100);
+  } else if (missingPrice || usdCents > 0) {
+    lines.push('Курс по данным CRM определить не удалось.');
+  }
+  for (const [label, value] of adjustments) add(label, value);
   if (!lines.length) return '';
   lines.push('');
   if (parts.reduce((sum, p) => sum + p.cents, 0) !== Math.round(pay * 100)) {
