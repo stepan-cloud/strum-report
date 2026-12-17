@@ -921,7 +921,7 @@
       if (input) details[key] = number(input.value);
     }
     const cost = root.querySelector('#rtCost');
-    details.retail = number(cost?.value);
+    details.retail = cost?.value.trim() ? number(cost.value) : null;
     details.km = number(root.querySelector('#rtLen')?.value);
     details.card = number(root.querySelector('#rtCard')?.value);
     // Пустой коэффициент означает тариф из настроек CRM.
