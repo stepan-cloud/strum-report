@@ -900,27 +900,14 @@
   const btnSend = el('button', { class: 'srp-icon', onclick: () => notifyDriver('') }, '📨');
   btnSend.style.display = 'none';
 
-  function firstPointRate() {
-    const cells = [...document.querySelectorAll('tr > td.rt-ceny')];
-    const points = cells.map((cell, index) => ({
-      cell, num: Number(cell.parentElement.querySelector(ORDER_INPUT)?.value) || index + 1
-    }));
-    for (const { cell } of points.sort((a, b) => a.num - b.num)) {
-      for (const div of cell.querySelectorAll(':scope > div')) {
-        const match = div.textContent.trim().match(/^\(\s*(\d+(?:[.,]\d+)?)\s*\)$/);
-        const rate = match && Number(match[1].replace(',', '.'));
-        if (rate > 0 && Number.isFinite(rate)) return rate;
-      }
-    }
-    return null;
-  }
-
   function readPayDetails() {
     const root = document.querySelector('.rt-cifry');
     if (!root) return null;
     const field = key => root.querySelector(`input[onchange*="'${key}'"]`);
     const number = value => Number(String(value || '').replace(/\s/g, '').replace(',', '.')) || 0;
-    const details = { usdRate: firstPointRate() };
+    // Для оплаты точек CRM использует курс рейса. У отдельных заказов курсы могут отличаться.
+    const rate = number(window._route?.pay?.usd_rate);
+    const details = { usdRate: Number.isFinite(rate) && rate > 0 ? rate : null };
     for (const hint of root.querySelectorAll('.hint')) {
       const match = hint.textContent.match(/^\s*Сдано\s+опта\s*:?\s*(\d+)/i);
       if (match) {
