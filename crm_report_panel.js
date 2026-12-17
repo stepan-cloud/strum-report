@@ -313,8 +313,8 @@
   const CURRENCIES = ['BYN', 'USD', 'EUR', 'RUB'];
   // Допуск по километражу по типу рейса (select#rt_rtype): pct% от км в CRM + km
   const KM_TOLERANCE = {
-    intercity: { pct: 5, km: 0 },   // Межгород — 5%
-    minsk:     { pct: 5, km: 20 },  // Минск — 5% + 20 км
+    intercity: { pct: 4, km: 0 },   // Межгород — 4%
+    minsk:     { pct: 4, km: 20 },  // Минск — 4% + 20 км
   };
   // Других типов быть не должно: для них (и для «не задан») результат красный
   const REFRESH_MS = 1500;         // как часто перечитывать CRM
@@ -921,6 +921,13 @@
     const field = key => root.querySelector(`input[onchange*="'${key}'"]`);
     const number = value => Number(String(value || '').replace(/\s/g, '').replace(',', '.')) || 0;
     const details = { usdRate: firstPointRate() };
+    for (const hint of root.querySelectorAll('.hint')) {
+      const match = hint.textContent.match(/^\s*Сдано\s+опта\s*:?\s*(\d+)/i);
+      if (match) {
+        details.opt_qty = Number(match[1]);
+        break;
+      }
+    }
     for (const key of ['km_coef', 'mkad_in_qty', 'mkad_in_price', 'mkad_out_qty', 'mkad_out_price',
       'opt_cost', 'extra_dzerzhinsk', 'extra_senica', 'repair', 'fines_bonus']) {
       const input = root.querySelector(`input[type="text"][onchange*="'${key}'"]`);
@@ -940,6 +947,53 @@
     return details;
   }
 
+  function askReason(label, amount, route) {
+    return new Promise(resolve => {
+      const box = el('div', { role: 'dialog', 'aria-label': label,
+        style: 'position:fixed;z-index:2147483100;top:20vh;left:max(0px,50vw - 175px);width:min(350px,100vw);background:white;color:#182536;border-radius:10px;box-shadow:0 6px 32px #0004;font:14px/1.5 Arial' });
+      const input = el('input', { maxlength: 200, placeholder: 'За что?', 'aria-label': label,
+        style: 'width:100%;box-sizing:border-box;padding:8px;margin-bottom:10px' });
+      function finish(value) {
+        window.removeEventListener('resize', fit);
+        box.remove();
+        resolve(value);
+      }
+      const content = el('div', { style: 'padding:12px' }, input,
+        el('button', { type: 'button', onclick: () => finish(input.value) }, 'Отправить'), ' ',
+        el('button', { type: 'button', onclick: () => finish('') }, 'Без причины'));
+      function fit(x, y) {
+        const r = box.getBoundingClientRect();
+        box.style.left = Math.max(0, Math.min(typeof x === 'number' ? x : r.left, innerWidth - r.width)) + 'px';
+        box.style.top = Math.max(0, Math.min(y ?? r.top, innerHeight - r.height)) + 'px';
+      }
+      const toggle = el('button', { type: 'button', title: 'Свернуть', onclick: () => {
+        content.hidden = !content.hidden;
+        toggle.textContent = content.hidden ? '▸' : '▾';
+        toggle.title = content.hidden ? 'Развернуть' : 'Свернуть';
+        fit();
+        if (!content.hidden) input.focus();
+      } }, '▾');
+      const bar = el('div', { style: 'display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:#e6eef7;border-radius:10px;cursor:move;touch-action:none;user-select:none' },
+        el('b', null, label + ' (' + Math.abs(amount) + ' BYN) · №' + route), toggle);
+      bar.onpointerdown = e => {
+        if (e.button || e.target.closest('button')) return;
+        const r = box.getBoundingClientRect();
+        bar.setPointerCapture(e.pointerId);
+        bar.onpointermove = move => fit(r.left + move.clientX - e.clientX, r.top + move.clientY - e.clientY);
+      };
+      bar.onlostpointercapture = () => { bar.onpointermove = null; };
+      input.onkeydown = e => {
+        e.stopPropagation();
+        if (e.key === 'Enter' && !e.isComposing) finish(input.value);
+      };
+      box.append(bar, content);
+      document.body.append(box);
+      window.addEventListener('resize', fit);
+      fit();
+      input.focus();
+    });
+  }
+
   /**
    * Бот пишет водителю «Маршрут №… завершён. Итого водителю: BYN …» (ответом на его копию отчёта).
    * Запрос — к веб-приложению Apps Script (driver_bot.gs, doPost); итог — подсказкой внизу окна.
@@ -955,16 +1009,16 @@
     const pay = safe(() => CRM.getDriverPay());
     if (pay === null) return say('Водителю не сообщено: не нашёл «Итого водителю» на странице. Повторить — 📨');
     sendBusy = true; btnSend.disabled = true; btnSend.textContent = '⏳';
-    say('Пишу водителю…', 20000);
     try {
       // text/plain — простой запрос, браузер отправляет его на другой сайт без предварительной проверки
       const body = { action: 'done', route, k: BOT_KEY, pay, details: safe(readPayDetails) };
       if (body.details?.fines_bonus) {
         const amount = body.details.fines_bonus;
         const label = amount < 0 ? 'Причина штрафа' : 'Причина премии';
-        const reason = window.prompt(`${label} (${Math.abs(amount)} BYN) для водителя.\nПустое поле или «Отмена» — отправить с подписью «Штрафы/премии».`);
+        const reason = await askReason(label, amount, route);
         if (reason?.trim()) body.details.fineReason = reason.trim().slice(0, 200);
       }
+      say('Пишу водителю…', 20000);
       if (sendAgain) body.force = true;  // красная кнопка — отправить ещё раз, несмотря на «уже сообщено»
       const res = await fetch(BOT_URL, { method: 'POST', body: JSON.stringify(body) });
       const d = await res.json();

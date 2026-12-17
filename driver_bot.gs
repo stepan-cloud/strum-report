@@ -646,10 +646,9 @@ function botHasContent_(m) {
     m.document || m.audio || m.sticker || m.location || m.contact);
 }
 
-/** Копия сообщения (медиа и пр.) в чат; replyTo — ответом на него. Возвращает message_id копии. */
-function botCopyMessage_(toChat, m, replyTo) {
+/** Копия сообщения (медиа и пр.) в чат. Возвращает message_id копии. */
+function botCopyMessage_(toChat, m) {
   const payload = { chat_id: toChat, from_chat_id: m.chat.id, message_id: m.message_id };
-  if (replyTo) payload.reply_parameters = { message_id: Number(replyTo), allow_sending_without_reply: true };
   return String(botApi_('copyMessage', payload).message_id);
 }
 
@@ -682,15 +681,15 @@ function botPassToGroup_(m, driver, ss) {
   const head = route ? '<b>Маршрут №' + esc_(route) + '</b>' : '<b>' + esc_(botFullName_(driver)) + '</b>';
   const text = String(m.text || '').trim();
   if (text) {
-    const sentId = repId ? botReply_(admin, repId, head + '\n' + esc_(text)) : botSend_(admin, head + '\n' + esc_(text));
+    const sentId = botSend_(admin, head + '\n' + esc_(text));
     botSaveMessage_(ss, { chat: admin, id: String(sentId), route, report: repId, driver: driver.id,
       date: new Date(), deleted: '', kind: BOT_KIND.msg });
     return;
   }
-  const headId = repId ? botReply_(admin, repId, head) : botSend_(admin, head);
+  const headId = botSend_(admin, head);
   botSaveMessage_(ss, { chat: admin, id: String(headId), route, report: repId, driver: driver.id,
     date: new Date(), deleted: '', kind: BOT_KIND.msg });
-  const sentId = botCopyMessage_(admin, m, headId);
+  const sentId = botCopyMessage_(admin, m);
   botSaveMessage_(ss, { chat: admin, id: String(sentId), route, report: repId, driver: driver.id,
     date: new Date(), deleted: '', kind: BOT_KIND.msg });
 }
@@ -699,7 +698,7 @@ function botPassToGroup_(m, driver, ss) {
  * Ответ в группе — переслать водителю.
  * Ответ на отчёт → его водителю; на сообщение бота из переписки (пересланное водителя, «🏁 итог» —
  * он сам ответ на отчёт) → тому водителю; на прочее — подсказка, как адресовать. Текст шлёт текстом,
- * медиа — копией; ответом на копию отчёта у водителя. С пометкой «Маршрут №…» (маршрут неизвестен — без неё).
+ * медиа — копией. Водителю приходит обычное сообщение.
  */
 function botOnAdminReply_(m, ss) {
   const admin = botAdminChat_();
@@ -729,27 +728,11 @@ function botOnAdminReply_(m, ss) {
   }
 }
 
-/**
- * Переслать сообщение группы (текст или медиа) водителю: ответом на его копию этого отчёта,
- * копии нет — просто сообщением. С пометкой «Маршрут №…» (маршрут неизвестен — без неё).
- * Связь пишет в «Сообщения», чтобы ответы водителя на эти сообщения находили его.
- * textOnly — переслать этот текст вместо текста сообщения (команда /водитель с текстом);
- * тогда пометки нет вовсе. Ошибка Telegram — бросает.
- */
+/** Текст команды отправляем отдельно, остальные сообщения копируем без цитаты и подписи. */
 function botPassToDriver_(ss, driver, m, repId, route, textOnly) {
-  const msgs = botMessages_(ss);
-  const copy = repId ? msgs.filter(x => x.chat === driver.id && x.report === repId &&
-    (x.kind === BOT_KIND.copy || !x.kind)).pop() : null;
-  const label = textOnly === undefined && route ? '<b>Маршрут №' + esc_(route) + '</b>' : '';
-  const text = textOnly !== undefined ? textOnly : String(m.text || '').trim();
-  let sentId;
-  if (text) {
-    const html = label ? label + '\n' + esc_(text) : esc_(text);
-    sentId = copy ? botReply_(driver.id, copy.id, html) : botSend_(driver.id, html);
-  } else {
-    const labelId = label ? (copy ? botReply_(driver.id, copy.id, label) : botSend_(driver.id, label)) : '';
-    sentId = botCopyMessage_(driver.id, m, labelId || (copy ? copy.id : ''));
-  }
+  const sentId = textOnly !== undefined
+    ? botSend_(driver.id, esc_(textOnly))
+    : botCopyMessage_(driver.id, m);
   botSaveMessage_(ss, { chat: driver.id, id: String(sentId), route: route || '', report: repId || '',
     driver: driver.id, date: new Date(), deleted: '', kind: BOT_KIND.msg });
 }
@@ -922,6 +905,9 @@ function botPayDetails_(details, pay) {
     if (qty) lines.push(label + ': ' + fmt(qty) + (price
       ? ' × ' + fmt(price) + ' = ' + botMoney_(qty * price) + ' $' : ''));
   }
+
+  const optQty = get('opt_qty');
+  if (Number.isInteger(optQty) && optQty > 0) lines.push('Точки опта: ' + optQty);
 
   const reason = typeof details.fineReason === 'string'
     ? esc_(details.fineReason.replace(/\s+/g, ' ').trim().slice(0, 200)) : '';
